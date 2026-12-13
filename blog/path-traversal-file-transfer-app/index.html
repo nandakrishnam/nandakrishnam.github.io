@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two Dots, Two Bugs: Breaking a File Transfer App with ../ · Nandakrishna M</title>
+<meta name="description" content="Path traversal in a file transfer app's API let me list any folder on the server and upload files anywhere, including the service account's .ssh folder.">
+<meta name="author" content="Nandakrishna M">
+<link rel="canonical" href="https://nandakrishnam.github.io/blog/path-traversal-file-transfer-app/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Two Dots, Two Bugs: Breaking a File Transfer App with ../">
+<meta property="og:description" content="Two path traversal bugs in one file API: read any folder, write anywhere.">
+<meta property="og:url" content="https://nandakrishnam.github.io/blog/path-traversal-file-transfer-app/">
+<meta property="og:image" content="https://nandakrishnam.github.io/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico?v=2" sizes="any">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<script>try { if (localStorage.getItem('theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=DM+Serif+Display:ital@1&family=DM+Serif+Text:ital@1&family=Pixelify+Sans:wght@400;500;600&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,600,700,900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=191">
+<style>
+  .post { width: min(720px, 100% - 32px); margin: 0 auto; padding: 40px 0 96px; }
+  .post-back { display: inline-flex; align-items: center; gap: 8px; font: 500 14px/1 var(--mono); color: var(--ink-soft); padding: 10px 14px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--blue); color: #131316; box-shadow: 0 4px 0 #131316; transition: transform .15s, box-shadow .15s; }
+  .post-back:hover { transform: translateY(3px); box-shadow: 0 1px 0 #131316; }
+  .blog-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .blog-mode { margin: 0; width: 40px; height: 40px; border-radius: 12px; border: 1.5px solid #131316; background: var(--purple); color: #131316; box-shadow: 0 4px 0 #131316; cursor: pointer; transition: transform .12s, box-shadow .12s; }
+  .blog-mode:hover { transform: translateY(3px); box-shadow: 0 1px 0 #131316; }
+  .blog-mode .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  :root[data-theme="dark"] .blog-mode { border-color: #f2f1ec; box-shadow: 0 4px 0 #f2f1ec; }
+  :root[data-theme="dark"] .blog-mode:hover { box-shadow: 0 1px 0 #f2f1ec; }
+  .post-head { margin: 48px 0 40px; }
+  .post-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .post-tags span { font: 500 12px/1 var(--mono); padding: 6px 10px; border-radius: 8px; background: var(--paper-3); color: var(--ink-soft); }
+  .post h1 { font-family: var(--title-font); font-style: var(--title-style, normal); font-weight: var(--title-weight); font-size: clamp(2.1rem, 5vw, 3.2rem); line-height: 1.1; }
+  .post-date { margin-top: 14px; font: 500 14px/1 var(--mono); color: var(--ink-faint); }
+  .post-sub { margin-top: 18px; font: italic 400 clamp(17px, 1.7vw, 20px)/1.5 "DM Serif Text", Georgia, serif; color: var(--ink-soft); }
+  .post-body > * + * { margin-top: 1.1em; }
+  .post-body h2 { font-family: var(--title-font); font-style: var(--title-style, normal); font-weight: var(--title-weight); font-size: clamp(1.6rem, 3.4vw, 2.1rem); line-height: 1.15; margin-top: 2em; }
+  .post-body h2 span { background: linear-gradient(transparent 55%, var(--hh, var(--blue)) 55% 92%, transparent 92%); padding: 0 .15em; color: inherit; }
+  :root[data-theme="dark"] .post-body h2 span { color: #131316; background: var(--hh, var(--blue)); border-radius: 4px; }
+  .post-body p, .post-body li { color: var(--ink-soft); }
+  .post-body strong { color: var(--ink); }
+  .post-body a { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; color: var(--ink); }
+  .post-body code { font: 500 .86em var(--mono); background: var(--paper-3); padding: 2px 6px; border-radius: 6px; color: var(--ink); }
+  .post-body pre { background: #131316; color: #f2f1ec; padding: 18px 20px; border-radius: 14px; overflow-x: auto; border: 1.5px solid #131316; box-shadow: 0 4px 0 #000; }
+  .post-body pre code { background: none; padding: 0; color: inherit; font-size: 14px; line-height: 1.6; }
+  .post-body blockquote { margin: 1.4em 0; padding: 16px 20px; border: 1.5px solid #131316; border-radius: 14px; background: var(--yellow); color: #131316; box-shadow: 0 4px 0 #131316; }
+  .post-body blockquote.info { background: var(--green); }
+  .post-body blockquote p, .post-body blockquote strong, .post-body blockquote li, .post-body blockquote li::marker { color: #131316; }
+  .post-body figure { margin: 1.6em 0; }
+  .post-body figure img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  .post-body figcaption { margin-top: 8px; font: italic 400 15px/1.4 "DM Serif Text", Georgia, serif; color: var(--ink-faint); text-align: center; }
+  .post-body ul, .post-body ol { padding-left: 1.3em; }
+  .post-body li + li { margin-top: .35em; }
+  .post-body hr { border: 0; border-top: 1.5px dashed var(--line); margin: 2.4em 0; }
+  .post-body .fine { font-size: 15px; color: var(--ink-faint); font-style: italic; }
+  /* characters in the side margins, next to the step they belong to */
+  .post-head, .post-body { position: relative; }
+  .post .doo { animation-delay: .4s; }
+  .post .d-post-1 { right: -290px; top: 40px; }
+  .post .pl { left: -290px; margin-top: 70px; }
+  .post .pr { right: -290px; margin-top: 70px; }
+  @media (max-width: 1340px) {
+    .post .pl, .post .pr { display: none; }
+    .post .d-post-1 { position: relative; right: auto; top: auto; display: block; width: fit-content; margin: 70px auto 0; }
+    .post .d-post-1 .dd { width: calc(var(--w) * .75); }
+  }
+</style>
+</head>
+<body>
+<canvas class="dotgrid" id="dotgrid" aria-hidden="true"></canvas>
+<main class="post">
+  <div class="blog-top">
+    <a class="post-back" href="/blog/">← all posts</a>
+    <button class="mode blog-mode" type="button" aria-label="Toggle night mode" title="Night mode">
+      <svg class="ic moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="ic sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </div>
+
+  <header class="post-head">
+    <div class="post-tags"><span>path-traversal</span><span>api</span><span>pentest</span><span>file-upload</span></div>
+    <h1>Two Dots, Two Bugs: Breaking a File Transfer App with ../</h1>
+    <p class="post-date">13 Sep 2026</p>
+    <p class="post-sub">One unchecked folder path, two High findings: read any folder on the server, and write files anywhere.</p>
+    <span class="doo d-post-1" style="--hl:#FFD44E;--r:3deg" aria-hidden="true"><span class="say"><b>just two dots, really</b></span><svg class="dd" viewBox="0 0 220 262" style="--w:190px" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M10 254 H210" stroke="#131316" stroke-width="2.4"/><path d="M128 150 h26 l8 -10 h44 v100 h-78 z" fill="#FFD44E" stroke="#131316" stroke-width="2.4"/><path d="M128 162 h78" stroke="#131316" stroke-width="1.8"/><text x="167" y="212" text-anchor="middle" font-family="Roboto Mono,monospace" font-weight="700" font-size="26" fill="#131316">../</text><path d="M 56 192 L 52 240" stroke="#131316" stroke-width="24"/><path d="M 56 192 L 52 240" stroke="#2b2b30" stroke-width="20"/><path d="M 78 192 L 84 240" stroke="#131316" stroke-width="24"/><path d="M 78 192 L 84 240" stroke="#2b2b30" stroke-width="20"/><path d="M 60 250 q-2 -9 -14 -9 q-12 0 -16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M 60 250 h-30" stroke="#131316" stroke-width="2.4"/><path d="M 76 250 q2 -9 14 -9 q12 0 16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M 76 250 h30" stroke="#131316" stroke-width="2.4"/><path d="M 34 110 Q 66 96 96 110 L 102 198 L 28 198 Z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M 46 110 Q 66 126 84 112" stroke="#131316" stroke-width="1.8"/><path d="M 40 120 Q 30 160 38 186" stroke="#131316" stroke-width="16"/><path d="M 40 120 Q 30 160 38 186" stroke="#fff" stroke-width="12"/><path d="M 90 118 Q 112 150 126 168" stroke="#131316" stroke-width="16"/><path d="M 90 118 Q 112 150 126 168" stroke="#fff" stroke-width="12"/><circle cx="128" cy="170" r="6" fill="#fff" stroke="#131316" stroke-width="2.4"/><circle cx="66" cy="72" r="18" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M48 70 Q46 48 68 48 Q88 50 84 70 Q78 60 68 64 Q58 58 52 70 Q50 66 48 70Z" fill="#232327" stroke="#131316" stroke-width="2.4"/><circle cx="70" cy="76" r="1.7" fill="#131316"/><circle cx="79" cy="76" r="1.7" fill="#131316"/><path d="M68 85 q5 4 10 0" stroke="#131316" stroke-width="1.6"/><text x="120" y="70" font-family="Caveat,cursive" font-weight="700" font-size="30" fill="#131316">?</text></svg><span class="drag-tag">DRAG ME</span></span>
+  </header>
+
+  <article class="post-body">
+    <blockquote class="info"><p>🔒 <strong>Heads up.</strong> From a private program, so every name and address here is a placeholder.</p></blockquote>
+
+    <p>A file transfer app has one main job: keep every user inside their own folder.</p>
+    <p>While testing one, I found that its file API didn't do that. Add a few <code>../</code> to the folder path and you walk right out of your space. I got two bugs out of it: one let me <strong>see any folder on the server</strong>, the other let me <strong>drop files anywhere I wanted</strong>.</p>
+
+    <blockquote><p>⚡ <strong>In short:</strong> One API, two endpoints, and <code>../</code> broke both: one let me read any folder, the other let me write anywhere.</p>
+    <ul>
+      <li><code>GET /api/files?path=</code> lists any folder on the server. High, CVSS 7.0</li>
+      <li><code>POST /api/files</code> saves uploads to any folder the app can write to. High, CVSS 8.3</li>
+    </ul></blockquote>
+
+    <h2 style="--hh:var(--blue)"><span>What's path traversal?</span></h2>
+    <p>Path traversal is a bug where an app lets you use <code>../</code> in a file path to step outside the folder you're allowed to use. Attackers use it to read or write files on the server that they should never be able to reach.</p>
+
+    <span class="doo pl" style="--hl:#FFD44E;--r:-3deg" aria-hidden="true"><span class="say"><b>one more ../ should do it</b></span><svg class="dd" viewBox="0 0 240 280" style="--w:190px" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M6 272 H234" stroke="#131316" stroke-width="2.4"/><path d="M212 92 V270" stroke="#131316" stroke-width="5"/><path d="M212 92 V270" stroke="#c98448" stroke-width="2.4"/><path d="M232 96 h-56 l-11 11 l11 11 h56 z" fill="#FFD44E" stroke="#131316" stroke-width="2.4"/><text x="204" y="112" font-family="Roboto Mono,monospace" font-weight="700" font-size="15" fill="#131316" text-anchor="middle">../</text><path d="M232 128 h-56 l-11 11 l11 11 h56 z" fill="#A9DEFF" stroke="#131316" stroke-width="2.4"/><text x="204" y="144" font-family="Roboto Mono,monospace" font-weight="700" font-size="15" fill="#131316" text-anchor="middle">../</text><path d="M232 160 h-56 l-11 11 l11 11 h56 z" fill="#B4F6B8" stroke="#131316" stroke-width="2.4"/><text x="204" y="176" font-family="Roboto Mono,monospace" font-weight="700" font-size="15" fill="#131316" text-anchor="middle">../</text><path d="M74 186 L70 256" stroke="#131316" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M74 186 L70 256" stroke="#2b2b30" stroke-width="20" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M100 186 L106 256" stroke="#131316" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M100 186 L106 256" stroke="#2b2b30" stroke-width="20" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M84 266 q-2 -9 -14 -9 q-12 0 -16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M84 266 h-30" stroke="#131316" stroke-width="2.4"/><path d="M96 266 q2 -9 14 -9 q12 0 16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M96 266 h30" stroke="#131316" stroke-width="2.4"/><path d="M60 106 Q46 144 56 180" stroke="#131316" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M60 106 Q46 144 56 180" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 98 Q86 84 116 98 L122 192 L48 192Z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M64 98 Q86 116 106 100" stroke="#131316" stroke-width="1.8"/><path d="M112 106 Q138 104 156 104" stroke="#131316" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M112 106 Q138 104 156 104" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="160" cy="104" r="6.5" fill="#fff" stroke="#131316" stroke-width="2.4"/><circle cx="86" cy="60" r="18" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M68 58 Q66 36 88 36 Q108 38 104 58 Q98 48 88 52 Q78 46 72 58 Q70 54 68 58Z" fill="#232327" stroke="#131316" stroke-width="2.4"/><circle cx="70" cy="64" r="3.5" fill="#fff" stroke="#131316" stroke-width="1.8"/><circle cx="94" cy="61" r="2" fill="#131316"/><path d="M89 69 q5 5 10 0" stroke="#131316" stroke-width="1.7"/></svg><span class="drag-tag">DRAG ME</span></span>
+    <h2 style="--hh:var(--green)"><span>Bug 1: Seeing the whole server</span></h2>
+    <p>The web client loads each folder with <code>GET /api/files?path=/</code>. I changed the path to four <code>../</code> in Burp:</p>
+<pre><code>GET /api/files?path=..%2F..%2F..%2F..%2F&amp;page=1 HTTP/1.1
+Host: target.example.com:8443</code></pre>
+    <p>It came back <code>200 OK</code> with the server's root folder: <code>etc</code>, <code>home</code>, <code>root</code>, <code>var</code> and the rest.</p>
+    <figure><img src="filesystem-root.png" alt="Four ../ and I'm looking at the server's root folder" loading="lazy"><figcaption>Four ../ and I'm looking at the server's root folder.</figcaption></figure>
+    <p>From there I could browse anything. <code>/etc/ssh/</code> showed the SSH key files. I also saw <code>/etc/shadow</code>, TLS key files, the app's database and the service's <code>.bash_history</code>. The API only showed names and sizes, not contents, but that's a great map for an attacker.</p>
+    <figure><img src="etc-ssh.png" alt="Listing /etc/ssh/ from a normal user account" loading="lazy"><figcaption>Listing /etc/ssh/ from a normal user account.</figcaption></figure>
+    <p>The worst part was one level up. <code>path=../</code> showed every other user's folder sitting next to mine, and I could open them too.</p>
+    <figure><img src="other-users-folders.png?v=2" alt="One ../ shows other users' folders" loading="lazy"><figcaption>One ../ shows other users' folders.</figcaption></figure>
+
+    <span class="doo pr" style="--hl:#E7BBFF;--r:3deg" aria-hidden="true"><span class="say"><b>I'll let myself in, thanks</b></span><svg class="dd" viewBox="0 0 240 280" style="--w:190px" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M6 272 H234" stroke="#131316" stroke-width="2.4"/><path d="M146 166 h28 l7 9 h46 v68 a6 6 0 0 1 -6 6 h-69 a6 6 0 0 1 -6 -6 z" fill="#E7BBFF" stroke="#131316" stroke-width="2.4"/><text x="188" y="219" font-family="Roboto Mono,monospace" font-weight="700" font-size="17" fill="#131316" text-anchor="middle">.ssh</text><path d="M164 128 q14 6 18 30" stroke="#131316" stroke-width="1.6" stroke-dasharray="4 5" opacity=".6"/><path d="M74 186 L70 256" stroke="#131316" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M74 186 L70 256" stroke="#2b2b30" stroke-width="20" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M100 186 L106 256" stroke="#131316" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M100 186 L106 256" stroke="#2b2b30" stroke-width="20" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M84 266 q-2 -9 -14 -9 q-12 0 -16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M84 266 h-30" stroke="#131316" stroke-width="2.4"/><path d="M96 266 q2 -9 14 -9 q12 0 16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M96 266 h30" stroke="#131316" stroke-width="2.4"/><path d="M60 106 Q46 144 56 180" stroke="#131316" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M60 106 Q46 144 56 180" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 98 Q86 84 116 98 L122 192 L48 192Z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M64 98 Q86 116 106 100" stroke="#131316" stroke-width="1.8"/><path d="M112 106 Q130 132 142 126" stroke="#131316" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M112 106 Q130 132 142 126" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M150 124 h20 M164 124 v7 M170 124 v5" stroke="#131316" stroke-width="2.4"/><circle cx="146" cy="124" r="8" fill="#FFD44E" stroke="#131316" stroke-width="2.4"/><circle cx="146" cy="124" r="2.6" fill="#fff" stroke="#131316" stroke-width="1.6"/><circle cx="86" cy="60" r="18" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M68 58 Q66 36 88 36 Q108 38 104 58 Q98 48 88 52 Q78 46 72 58 Q70 54 68 58Z" fill="#232327" stroke="#131316" stroke-width="2.4"/><circle cx="70" cy="64" r="3.5" fill="#fff" stroke="#131316" stroke-width="1.8"/><circle cx="94" cy="61" r="2" fill="#131316"/><path d="M88 70 q6 3 11 -2" stroke="#131316" stroke-width="1.7"/></svg><span class="drag-tag">DRAG ME</span></span>
+    <h2 style="--hh:var(--purple)"><span>Bug 2: Writing anywhere</span></h2>
+    <p>Next I checked uploads. In the app it's just: pick a file, click upload. Under the hood, that's a <code>POST /api/files</code> with a <code>path</code> field. I caught it in Burp and changed <code>path</code> from <code>/</code> to <code>../../.ssh</code>. The server said it worked:</p>
+<pre><code>{"uploaded":[{"name":"../../.ssh/Image.jpg","path":"../../.ssh","size":161718}]}</code></pre>
+    <figure><img src="upload-ssh.png" alt="Uploading straight into the service account's .ssh folder" loading="lazy"><figcaption>Uploading straight into the service account's .ssh folder.</figcaption></figure>
+    <p>To be sure, I used Bug 1 to look inside that folder. The file was there.</p>
+    <figure><img src="verify-ssh.png?v=2" alt="Bug 1 confirms the file landed in .ssh" loading="lazy"><figcaption>Bug 1 confirms the file landed in .ssh.</figcaption></figure>
+    <p>Same thing worked for <code>/tmp/</code> and <code>/var/tmp/</code>. Writing to <code>/etc/</code> failed with <code>permission denied</code>, but that error came from the OS, not the app. The app wasn't checking anything. Only file permissions stopped me.</p>
+    <figure><img src="upload-tmp.png" alt="Writing into the server's /tmp folder" loading="lazy"><figcaption>Writing into the server's /tmp folder.</figcaption></figure>
+
+    <h2 style="--hh:var(--yellow)"><span>Why it's bad</span></h2>
+    <p>I only uploaded test images. But a real attacker with a normal account could:</p>
+    <ul>
+      <li>Drop an <code>authorized_keys</code> file into <code>.ssh</code> and log in to the server over SSH</li>
+      <li>Plant tools in <code>/tmp</code> to try to get root</li>
+      <li>Overwrite the app's config or database</li>
+      <li>Read other users' folders, which breaks the whole point of the product</li>
+    </ul>
+
+    <span class="doo pl" style="--hl:#B4F6B8;--r:-2deg" aria-hidden="true"><span class="say"><b>one folder, no escape</b></span><svg class="dd" viewBox="0 0 240 280" style="--w:190px" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M6 272 H234" stroke="#131316" stroke-width="2.4"/><path d="M140 156 h28 l7 9 h50 v76 a6 6 0 0 1 -6 6 h-73 a6 6 0 0 1 -6 -6 z" fill="#B4F6B8" stroke="#131316" stroke-width="2.4"/><path d="M176 196 v-9 a11 11 0 0 1 22 0 v9" stroke="#131316" stroke-width="5"/><path d="M176 196 v-9 a11 11 0 0 1 22 0 v9" stroke="#bebdb7" stroke-width="2.4"/><rect x="168" y="194" width="38" height="30" rx="6" fill="#FFD44E" stroke="#131316" stroke-width="2.4"/><circle cx="187" cy="205" r="3.4" fill="#131316"/><path d="M187 207 v8" stroke="#131316" stroke-width="2.6"/><path d="M216 176 l8 -6 M220 196 h9 M214 216 l8 5" stroke="#131316" stroke-width="1.8"/><path d="M74 186 L70 256" stroke="#131316" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M74 186 L70 256" stroke="#2b2b30" stroke-width="20" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M100 186 L106 256" stroke="#131316" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M100 186 L106 256" stroke="#2b2b30" stroke-width="20" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M84 266 q-2 -9 -14 -9 q-12 0 -16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M84 266 h-30" stroke="#131316" stroke-width="2.4"/><path d="M96 266 q2 -9 14 -9 q12 0 16 9 z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M96 266 h30" stroke="#131316" stroke-width="2.4"/><path d="M60 106 Q46 144 56 180" stroke="#131316" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M60 106 Q46 144 56 180" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 98 Q86 84 116 98 L122 192 L48 192Z" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M64 98 Q86 116 106 100" stroke="#131316" stroke-width="1.8"/><path d="M112 106 Q136 104 140 76" stroke="#131316" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M112 106 Q136 104 140 76" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="140" cy="70" r="7.5" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M140 62 v-7" stroke="#131316" stroke-width="5"/><path d="M140 62 v-7" stroke="#fff" stroke-width="2"/><circle cx="86" cy="60" r="18" fill="#fff" stroke="#131316" stroke-width="2.4"/><path d="M68 58 Q66 36 88 36 Q108 38 104 58 Q98 48 88 52 Q78 46 72 58 Q70 54 68 58Z" fill="#232327" stroke="#131316" stroke-width="2.4"/><circle cx="70" cy="64" r="3.5" fill="#fff" stroke="#131316" stroke-width="1.8"/><circle cx="94" cy="61" r="2" fill="#131316"/><path d="M88 68 q6 6 12 0" stroke="#131316" stroke-width="1.7"/></svg><span class="drag-tag">DRAG ME</span></span>
+    <h2 style="--hh:var(--green)"><span>The fix</span></h2>
+    <ul>
+      <li>Turn the requested path into a full path, then <strong>reject it if it's outside the user's folder</strong>. Do this in one shared function for every file action.</li>
+      <li>Don't rely only on blocking <code>../</code>. Encoded tricks get past filters.</li>
+    </ul>
+
+    <h2 style="--hh:var(--blue)"><span>Takeaways</span></h2>
+    <ul>
+      <li>One bug in a shared input usually means more. If reading works, test writing.</li>
+      <li>Use one bug to prove another.</li>
+      <li>Raw OS errors tell you the app isn't checking.</li>
+    </ul>
+
+    <hr>
+    <p><strong>Further reading:</strong></p>
+    <ul>
+      <li><a href="https://cwe.mitre.org/data/definitions/22.html" target="_blank" rel="noopener">CWE-22: Path Traversal</a></li>
+      <li><a href="https://owasp.org/www-community/attacks/Path_Traversal" target="_blank" rel="noopener">OWASP: Path Traversal</a></li>
+      <li><a href="https://owasp.org/Top10/" target="_blank" rel="noopener">OWASP Top 10 2025, A01: Broken Access Control</a></li>
+    </ul>
+    <p class="fine">This write-up comes from authorized testing in a private program and is shared with all identifying details removed: no program name, organization, URLs, hostnames, IP addresses or credentials. Only test systems you have permission to test.</p>
+  </article>
+</main>
+<a href="#top" class="to-top" aria-label="Go to top" title="Go to top"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span class="tt-say">go to top</span></a>
+<script src="/bg.js?v=1"></script>
+<script>
+// same character behaviour as the home page: breathe, blink, wiggle, blink screens, hop into view, drag
+(() => {
+  const $$ = q => [...document.querySelectorAll(q)];
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    $$('.doo .dd').forEach((svg, n) => {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'idle');
+      while (svg.firstChild) g.appendChild(svg.firstChild);
+      svg.appendChild(g);
+      g.style.animationDelay = (-n * .7) + 's';
+      g.style.animationDuration = (3.2 + (n % 4) * .45) + 's';
+      g.querySelectorAll('circle').forEach(c => {
+        const r = +c.getAttribute('r'), f = (c.getAttribute('fill') || '').toLowerCase();
+        if (r > 0 && r <= 2.2 && f === '#131316') { c.classList.add('eye'); c.style.animationDelay = (n * .9 % 4) + 's'; }
+      });
+      g.querySelectorAll('ellipse[fill="#F94543"]').forEach(e => e.classList.add('bug-wig'));
+      g.querySelectorAll('[stroke="#39ff8a"]').forEach(e => e.classList.add('scr-blink'));
+      g.querySelectorAll('text').forEach((t, i) => { if (t.textContent.trim() === '?') { t.classList.add('q-float'); t.style.animationDelay = (i * .4) + 's'; } });
+    });
+    const io = new IntersectionObserver(es => es.forEach(en => {
+      if (!en.isIntersecting) return;
+      const g = en.target.querySelector('.idle');
+      if (g) { g.classList.add('hello'); g.addEventListener('animationend', function f(e) { if (e.animationName === 'hello') { g.classList.remove('hello'); g.removeEventListener('animationend', f); } }); }
+      io.unobserve(en.target);
+    }), { threshold: .4 });
+    $$('.doo').forEach(d => io.observe(d));
+  }
+  $$('.doo').forEach(d => {
+    let sx, sy, ox = 0, oy = 0;
+    d.addEventListener('pointerdown', e => { d.setPointerCapture(e.pointerId); d.classList.add('drag'); sx = e.clientX - ox; sy = e.clientY - oy; });
+    d.addEventListener('pointermove', e => { if (!d.classList.contains('drag')) return; ox = e.clientX - sx; oy = e.clientY - sy; d.style.translate = ox + 'px ' + oy + 'px'; });
+    const end = () => d.classList.remove('drag');
+    d.addEventListener('pointerup', end); d.addEventListener('pointercancel', end);
+  });
+})();
+</script>
+<script>
+// go-to-top tile (same as the home page): shows after 500px, smooth-scrolls up
+(() => {
+  const t = document.querySelector('.to-top'); if (!t) return;
+  const show = () => t.classList.toggle('show', scrollY > 500);
+  addEventListener('scroll', show, { passive: true }); show();
+  t.addEventListener('click', e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); history.replaceState(null, '', location.pathname); });
+})();
+// night-mode toggle (same storage key as the home page)
+document.querySelector('.blog-mode')?.addEventListener('click', () => {
+  const root = document.documentElement, dark = root.dataset.theme !== 'dark';
+  if (dark) root.dataset.theme = 'dark'; else delete root.dataset.theme;
+  try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+});
+</script>
+</body>
+</html>
